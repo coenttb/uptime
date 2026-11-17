@@ -18,7 +18,7 @@ jobs:
         run: |
           body=$(curl -fsS -m 20 --retry 2 --retry-delay 10 "$URL" 2>&1) || { echo "answer=did not answer: $body" >> "$GITHUB_OUTPUT"; exit 1; }
           echo "$body"
-          case "$body" in "ok: live, test") ;; *) echo "answer=answered: $body" >> "$GITHUB_OUTPUT"; exit 1 ;; esac
+          case "$body" in "ok") ;; *) echo "answer=answered: $body" >> "$GITHUB_OUTPUT"; exit 1 ;; esac
       - if: failure()
         env: { ANSWER: "${{ steps.check.outputs.answer }}" }
         run: |
@@ -26,4 +26,4 @@ jobs:
           [ -n "$open" ] || gh issue create --label down --title "Down: $URL" --body "$URL $ANSWER (run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
       - if: success()
         run: |
-          for n in $(gh issue list --state open --label down --json number --jq '.[].number'); do gh issue close "$n" --comment "Back up: $URL answers ok: live, test"; done
+          for n in $(gh issue list --state open --label down --json number --jq '.[].number'); do gh issue close "$n" --comment "Back up: $URL answers ok"; done
