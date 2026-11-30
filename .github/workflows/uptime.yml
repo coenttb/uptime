@@ -2,28 +2,36 @@ name: Uptime
 on:
   schedule: [{ cron: "*/5 * * * *" }]
   workflow_dispatch:
-    inputs: { url: { default: "https://coenttb.com/licenses/health" } }
 permissions:
   issues: write
 jobs:
   health:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { url: "https://coenttb.com/licenses/health", status: "200", body: "ok" }
+          - { url: "https://nl.rule.law/health", status: "200", body: "" }
     env:
-      URL: "${{ inputs.url || 'https://coenttb.com/licenses/health' }}"
+      URL: ${{ matrix.url }}
+      STATUS: ${{ matrix.status }}
+      BODY: ${{ matrix.body }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - id: check
         run: |
-          body=$(curl -fsS -m 20 --retry 2 --retry-delay 10 "$URL" 2>&1) || { echo "answer=did not answer: $body" >> "$GITHUB_OUTPUT"; exit 1; }
-          echo "$body"
-          case "$body" in "ok") ;; *) echo "answer=answered: $body" >> "$GITHUB_OUTPUT"; exit 1 ;; esac
+          status=$(curl -sS -m 20 --retry 2 --retry-delay 10 -o body.txt -w '%{http_code}' "$URL" 2>error.txt) || { echo "answer=did not answer: $(cat error.txt)" >> "$GITHUB_OUTPUT"; exit 1; }
+          body=$(cat body.txt)
+          echo "$status $body"
+          if [ "$status" != "$STATUS" ] || [ "$body" != "$BODY" ]; then echo "answer=answered $status: $body" >> "$GITHUB_OUTPUT"; exit 1; fi
       - if: failure()
         env: { ANSWER: "${{ steps.check.outputs.answer }}" }
         run: |
-          open=$(gh issue list --state open --label down --json number --jq '.[0].number')
+          open=$(gh issue list --state open --label down --json number,title --jq ".[] | select(.title == \"Down: $URL\") | .number" | head -1)
           [ -n "$open" ] || gh issue create --label down --title "Down: $URL" --body "$URL $ANSWER (run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
       - if: success()
         run: |
-          for n in $(gh issue list --state open --label down --json number --jq '.[].number'); do gh issue close "$n" --comment "Back up: $URL answers ok"; done
+          for n in $(gh issue list --state open --label down --json number,title --jq ".[] | select(.title == \"Down: $URL\") | .number"); do gh issue close "$n" --comment "Back up: $URL answers $STATUS"; done
